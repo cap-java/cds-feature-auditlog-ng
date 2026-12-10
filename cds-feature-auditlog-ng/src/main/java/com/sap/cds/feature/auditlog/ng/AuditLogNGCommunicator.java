@@ -13,6 +13,7 @@ import com.sap.cloud.sdk.cloudplatform.resilience.ResilienceDecorator;
 import com.sap.cloud.sdk.cloudplatform.resilience.ResilienceIsolationMode;
 import org.apache.http.HttpResponse;
 import org.apache.http.HttpStatus;
+import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpPost;
 import org.apache.http.entity.ContentType;
 import org.apache.http.entity.StringEntity;
@@ -31,6 +32,7 @@ public class AuditLogNGCommunicator {
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private static final int NUMBER_RETRIES = 3;
+    private static final Duration HTTP_TIMEOUT_DURATION = Duration.ofMillis(25000);
     private static final Duration TIMEOUT_DURATION = Duration.ofMillis(30000);
     private static final String RESILIENCE_CONFIG_NAME = "auditlog";
     private static final String AUDITLOG_V1_INGESTION_ENDPOINT = "/ingestion/v1/events";
@@ -45,6 +47,14 @@ public class AuditLogNGCommunicator {
     private final String namespace;
 
     public AuditLogNGCommunicator(ServiceBinding binding) {
+        this(binding, HTTP_TIMEOUT_DURATION, TIMEOUT_DURATION, NUMBER_RETRIES);
+    }
+
+    AuditLogNGCommunicator(
+            ServiceBinding binding,
+            Duration httpTimeoutDuration,
+            Duration timeLimiterDuration,
+            int maxAttempts) {
         this.serviceUrl = (String) binding.getCredentials().get("url");
         this.region = (String) binding.getCredentials().get("region");
         this.namespace = (String) binding.getCredentials().get("namespace");
@@ -53,18 +63,18 @@ public class AuditLogNGCommunicator {
         this.resilienceConfig = ResilienceConfiguration.empty(RESILIENCE_CONFIG_NAME);
         this.resilienceConfig.isolationMode(ResilienceIsolationMode.NO_ISOLATION);
         this.resilienceConfig.timeLimiterConfiguration(
-                ResilienceConfiguration.TimeLimiterConfiguration.of().timeoutDuration(TIMEOUT_DURATION));
+                ResilienceConfiguration.TimeLimiterConfiguration.of().timeoutDuration(timeLimiterDuration));
         this.resilienceConfig.retryConfiguration(
-                ResilienceConfiguration.RetryConfiguration.of(NUMBER_RETRIES));
+                ResilienceConfiguration.RetryConfiguration.of(maxAttempts));
 
-        // Configure HTTP client with certificate authentication
+        // Configure HTTP client with certificate authentication (retries handled by Resilience4j)
         try {
             this.certHttpClient = CertificateHttpClientConfig.builder()
                     .certPem((String) binding.getCredentials().get("cert"))
                     .keyPem((String) binding.getCredentials().get("key"))
                     .keyPassphrase((String) binding.getCredentials().get("passphrase"))
-                    .maxRetries(NUMBER_RETRIES)
-                    .timeoutMillis((int) TIMEOUT_DURATION.toMillis())
+                    .maxRetries(0)
+                    .timeoutMillis((int) httpTimeoutDuration.toMillis())
                     .build().getHttpClient();
         } catch (Exception e) {
             throw new IllegalStateException("Failed to create HttpClient with certificate", e);
@@ -74,9 +84,9 @@ public class AuditLogNGCommunicator {
     String sendBulkRequest(Object auditLogEvents, final boolean isLegacyEvent) throws JsonProcessingException {
         logger.debug("Sending bulk request to audit log service");
         String bulkRequestJson = serializeBulkRequest(auditLogEvents);
-        HttpPost request = prepareRequest(isLegacyEvent, bulkRequestJson);
         try {
-            return ResilienceDecorator.executeCallable(() -> executeBulkRequest(request), resilienceConfig);
+            return ResilienceDecorator.executeCallable(
+                    () -> executeBulkRequest(prepareRequest(isLegacyEvent, bulkRequestJson)), resilienceConfig);
         } catch (ErrorStatusException ese) {
             logger.error("Audit Log service returned unexpected HTTP status", ese);
             throw ese;
@@ -120,14 +130,12 @@ public class AuditLogNGCommunicator {
      * response.
      */
     private String executeBulkRequest(HttpPost request) throws IOException, ErrorStatusException {
-        HttpResponse response = null;
-        try {
-            response = certHttpClient.execute(request);
+        try (CloseableHttpResponse response = certHttpClient.execute(request)) {
             int statusCode = response.getStatusLine().getStatusCode();
             if (statusCode == HttpStatus.SC_OK
                     || statusCode == HttpStatus.SC_CREATED
                     || statusCode == HttpStatus.SC_NO_CONTENT) {
-                String resultBody = EntityUtils.toString(response.getEntity());
+                String resultBody = response.getEntity() != null ? EntityUtils.toString(response.getEntity()) : "";
                 logger.info("Bulk request to Audit Log service sent successfully. Status: {}", statusCode);
                 logger.debug("Audit Log service response: {}", resultBody);
                 return resultBody;
@@ -141,10 +149,6 @@ public class AuditLogNGCommunicator {
         } catch (IOException ex) {
             logger.error("Exception during HTTP request to Audit Log service", ex);
             throw ex;
-        } finally {
-            if (response != null && response.getEntity() != null) {
-                EntityUtils.consumeQuietly(response.getEntity());
-            }
         }
     }
 

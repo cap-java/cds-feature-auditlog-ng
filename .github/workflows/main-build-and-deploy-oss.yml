@@ -15,7 +15,7 @@ jobs:
   #  timeout-minutes: 15
   #  steps:
   #    - name: Checkout
-  #      uses: actions/checkout@v6
+  #      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
   #    - name: Scan With Black Duck
   #      uses: ./.github/actions/scan-with-blackduck
   #      with:
@@ -28,7 +28,7 @@ jobs:
   #   runs-on: ubuntu-latest
   #   steps:
   #     - name: Checkout
-  #       uses: actions/checkout@v6
+  #       uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
   #       with:
   #         token: ${{ secrets.GH_TOKEN }}
   #     - name: Update version
@@ -37,7 +37,7 @@ jobs:
   #         java-version: ${{ env.JAVA_VERSION }}
   #         maven-version: ${{ env.MAVEN_VERSION }}
   #     - name: Upload Changed Artifacts
-  #       uses: actions/upload-artifact@v6
+  #       uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
   #       with:
   #         name: root-new-version
   #         path: .
@@ -60,11 +60,11 @@ jobs:
     needs: requires-approval
     steps:
       # - name: Download artifact
-      #   uses: actions/download-artifact@v7
+      #   uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
       #   with:
       #     name: root-new-version
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Build
         uses: ./.github/actions/build
         with:
@@ -78,7 +78,7 @@ jobs:
       #    sonarq-token: ${{ secrets.SONARQ_TOKEN }}
       #    github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Upload Changed Artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: root-build
           include-hidden-files: true
@@ -93,7 +93,7 @@ jobs:
     needs: [build]
     steps:
       - name: Download artifact
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: root-build
       - name: Deploy

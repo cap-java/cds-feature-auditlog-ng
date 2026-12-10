@@ -15,10 +15,12 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 
+import org.apache.http.client.config.RequestConfig;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.DefaultHttpRequestRetryHandler;
 import org.apache.http.impl.client.HttpClients;
@@ -50,6 +52,9 @@ import org.slf4j.LoggerFactory;
 public class CertificateHttpClientConfig {
 
     private static final Logger logger = LoggerFactory.getLogger(CertificateHttpClientConfig.class);
+    private static final int DEFAULT_MAX_CONN_PER_ROUTE = 20;
+    private static final int DEFAULT_MAX_CONN_TOTAL = 50;
+    private static final long IDLE_CONNECTION_EVICT_SECONDS = 60L;
 
     static {
         // Register BouncyCastle provider if not already present
@@ -184,8 +189,19 @@ public class CertificateHttpClientConfig {
             SSLContext sslContext = SSLContext.getInstance("TLS");
             sslContext.init(kmf.getKeyManagers(), null, new SecureRandom());
 
+            RequestConfig requestConfig = RequestConfig.custom()
+                    .setConnectTimeout(timeoutMillis)
+                    .setSocketTimeout(timeoutMillis)
+                    .setConnectionRequestTimeout(timeoutMillis)
+                    .build();
+
             return HttpClients.custom()
                     .setSSLContext(sslContext)
+                    .setDefaultRequestConfig(requestConfig)
+                    .setMaxConnPerRoute(DEFAULT_MAX_CONN_PER_ROUTE)
+                    .setMaxConnTotal(DEFAULT_MAX_CONN_TOTAL)
+                    .evictExpiredConnections()
+                    .evictIdleConnections(IDLE_CONNECTION_EVICT_SECONDS, TimeUnit.SECONDS)
                     .setRetryHandler(new DefaultHttpRequestRetryHandler(maxRetries, true))
                     .build();
         } catch (Exception e) {
